@@ -90,10 +90,15 @@ pub fn parse_linux_tcp(mut out: Vec<Conn>, b: [u8], n: u64) {
 /// Who records from a microphone, from what `pactl` says about recordings and about sources.
 /// Recording what the speakers play (a "monitor") is not a microphone, and a paused recording hears nothing.
 pub fn recorders(said: str, sources: str) -> Vec<u32> {
-    let monitors: Set<str> = Set.new()
+    // The source-output and source lists are separate snapshots. A source may disappear
+    // between them; only an identified non-monitor source is evidence of microphone use.
+    let microphones: Set<str> = Set.new()
     for l in sources.split("\n") {
         let p = l.split("\t")
-        if p.len() > 1 && p[1].ends_with(".monitor") { let _ = monitors.insert(p[0].clone()) }
+        // The name must itself be complete, not the last field of a truncated row.
+        if p.len() < 3 { continue }
+        let name = p[1].trim()
+        if number(p[0]).is_some() && !name.is_empty() && !name.ends_with(".monitor") { let _ = microphones.insert(p[0].clone()) }
     }
     let out: Vec<u32> = []
     for part in said.split("Source Output #") {
@@ -102,7 +107,7 @@ pub fn recorders(said: str, sources: str) -> Vec<u32> {
         let pid: Option<u64> = .None
         for l in part.split("\n") {
             let t = std.text.trim(l)
-            if t.starts_with("Source: ") { mic = !monitors.contains(t[8..t.len()].clone()) }
+            if t.starts_with("Source: ") { mic = microphones.contains(t[8..t.len()].clone()) }
             if t == "Corked: yes" { live = false }
             if t.starts_with("application.process.id = \"") && t.len() > 27 { pid = number(t[26..t.len() - 1].clone()) }
         }
