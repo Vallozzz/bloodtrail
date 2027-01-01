@@ -80,3 +80,14 @@ test "a cache belongs to its program" {
     assert !bloodtrail.junk.owners(junk("Discord cache", "Discord PTB")).is_empty()
     assert bloodtrail.junk.spared(".X11-unix") && !bloodtrail.junk.spared("old.tmp")
 }
+
+test "recordings on missing audio sources are not reported as microphones" {
+    let sources = "57\tspeakers.monitor\tPipeWire\ts16le\tIDLE\n58\talsa_input.mic\tPipeWire\ts16le\tRUNNING\n"
+    let said = "${one(1, 61, "no", "4011")}${one(2, 58, "no", "4001")}${one(3, 57, "no", "4002")}${one(4, 58, "yes", "4003")}"
+    let r = recorders(said, sources)
+    assert r.len() == 1 && r[0] == 4001
+    assert recorders(one(1, 61, "no", "4011"), "").is_empty()
+    assert recorders(one(1, 61, "no", "4011"), "61\t\n").is_empty()
+    assert recorders(one(1, 61, "no", "4011"), "61\talsa_input.mic").is_empty()
+    assert recorders(one(1, 61, "no", "4011"), "61\t speakers.monitor  \tPipeWire\n").is_empty()
+}
