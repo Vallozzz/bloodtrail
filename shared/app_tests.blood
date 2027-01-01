@@ -436,3 +436,18 @@ test "a helper that outlives its app is still running" {
     settle(mut s, 4000)
     assert s.dialog.ask == .Closed && s.dialog.left == 0
 }
+
+test "the startup grid follows the keys and the highlighted segment" {
+    let s = two()
+    s.page = .Startup
+    for i in 0..26u64 { s.startup.push(bloodtrail.startup.Item { name: "item$i", from: "", value: "$i", on: .Some(i != 0) }) }
+    // The switched-off first entry is last on the dial, alone on the sixth row.
+    update(mut s, .Step(-1))
+    assert same(s, .Item(0)) && first_row(s) == 2 && hit(s, 100.0, 780.0) == .Item(0)
+    update(mut s, .Hover(.Item(1)))
+    assert first_row(s) == 0
+    update(mut s, .Hover(.Item(20)))
+    assert first_row(s) == 0
+    update(mut s, .Step(1))
+    assert first_row(s) == 1 && same(s, .Item(21))
+}

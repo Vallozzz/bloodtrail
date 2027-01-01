@@ -173,10 +173,20 @@ fn over(n: u64, fit: u64) -> u64 { if n > fit { n - fit } else { 0 } }
 /// The list position of the first shown entry, kept inside the list as things come and go.
 pub fn first_row(s: State) -> u64 { std.num.min(s.scroll, scroll_max(s)) }
 
-/// Scrolls just enough to show the highlighted app.
+/// Scrolls just enough to show the highlighted entry.
 fn reveal(mut s: State) {
     if s.hover.is_empty() && !s.hover_rest { return }
     let from = first_row(s)
+    if s.page == .Startup {
+        let order = startup_order(s)
+        for i in 0..order.len() {
+            if s.startup[order[i]].id() != s.hover { continue }
+            let row = i / 5
+            if row < from { s.scroll = row } else { if row >= from + NAMES / 5 { s.scroll = row + 1 - NAMES / 5 } }
+            return
+        }
+        return
+    }
     if s.page == .Tasks {
         let lines = task_lines(s)
         for r in 0..lines.len() {
@@ -1397,7 +1407,7 @@ pub fn update(mut s: State, m: Msg) {
                 _ => ""
             }
             s.hover_rest = h == .Rest
-            if s.page == .Trail { reveal(mut s) }
+            if s.page == .Trail || s.page == .Startup { reveal(mut s) }
         }
         .Click(h) => match h {
             .Tab(0) => go(mut s, .Trail)
