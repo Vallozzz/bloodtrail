@@ -1,0 +1,67 @@
+name: Blood Trail native Linux validation
+on:
+  push:
+    branches: ['ci/linux-camera-state']
+permissions:
+  contents: read
+concurrency:
+  group: bloodtrail-linux-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  SOURCE_BRANCH: fix/linux-camera-state
+  SOURCE_SHA: '040eb35bbf9967d5c7f7d0e1cfeffd7fa42b4a4b'
+  BLOOD_CC: clang-19
+jobs:
+  native-linux:
+    if: github.repository == 'Vallozzz/bloodtrail' && github.event.repository.private == false && github.ref == 'refs/heads/ci/linux-camera-state' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Confirm reviewed public branch and exact source
+        run: |
+          set -euo pipefail
+          git check-ref-format "refs/heads/$SOURCE_BRANCH"
+          actual="$(git ls-remote --exit-code --heads https://github.com/Vallozzz/bloodtrail.git "refs/heads/$SOURCE_BRANCH")"
+          [[ "$actual" == "$SOURCE_SHA"$'\t'"refs/heads/$SOURCE_BRANCH" ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Vallozzz/bloodtrail
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Verify the exact checked-out source
+        run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+      - name: Install pinned Blood 0.0.25 and wgpu-native 29.0.1.1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          f=blood-0.0.25-linux-x86_64.tar.gz
+          w=wgpu-linux-x86_64-release.zip
+          curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v0.0.25/$f"
+          curl -fsSLO "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/$w"
+          printf '%s  %s\n' 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84 "$f" 95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a "$w" | sha256sum -c
+          mkdir blood wgpu
+          tar -xzf "$f" -C blood
+          unzip -q "$w" -d wgpu
+          b=$(find "$PWD/blood" -type f -name blood -perm /111 | head -1)
+          dirname "$b" >> "$GITHUB_PATH"
+          "$b" --version
+          sudo mkdir -p /usr/local/include/webgpu
+          sudo find wgpu -name '*.h' -exec cp {} /usr/local/include/webgpu/ \;
+          sudo cp "$(find wgpu -name libwgpu_native.so)" /usr/local/lib/
+      - name: Install upstream Linux system development prerequisites
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq clang-19 lld-19 patchelf libwayland-dev libxcb1-dev libxcb-randr0-dev libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig1-dev
+      - name: Full Linux native tests including camera regression
+        run: bash linux/build.sh test
+      - name: Native release build
+        run: bash linux/build.sh release
+      - name: CLI live smoke
+        run: |
+          set -euo pipefail
+          out/linux/dist/bt --live > "$RUNNER_TEMP/bt-live.log"
+          grep -q 'BLOOD TRAIL' "$RUNNER_TEMP/bt-live.log"
+          test -s out/linux/dist/BloodTrail/BloodTrail
