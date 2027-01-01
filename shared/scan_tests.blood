@@ -1,0 +1,53 @@
+namespace bloodtrail.scan
+
+fn sample_procs(t: u64) -> Vec<bloodtrail.model.Proc> {
+    [bloodtrail.model.Proc { pid: 321, created: 1, cpu: 50 + 20 * t, private_ws: 10, path: .Some("/opt/fixture/app"), name: "app" },
+     bloodtrail.model.Proc { pid: 322, created: 1, cpu: 30 + 10 * t, private_ws: 20, name: "other" }]
+}
+
+fn sample_times(t: u64) -> Option<(u64, u64, u64)> {
+    .Some((400 + 40 * t, 500 + 50 * t, 500 + 50 * t))
+}
+
+test "CPU: a failed counter reading keeps both baselines at the last complete sample" {
+    let s = State { root: "/system" }
+    let first = Snapshot { time: 0 }
+    let a = cpu_groups(mut s, mut first, sample_times(0), sample_procs(0))
+    assert first.cpu_total.is_none() && a[0].cpu == 0 && first.rest[0].cpu == 0
+
+    let gap = Snapshot { time: 1 }
+    let g = cpu_groups(mut s, mut gap, .None, sample_procs(1))
+    assert gap.cpu_total.is_none() && g[0].cpu == 0 && gap.rest[0].cpu == 0
+    assert g[0].mem == 10 && gap.rest[0].mem == 20
+
+    let last = Snapshot { time: 2 }
+    let b = cpu_groups(mut s, mut last, sample_times(2), sample_procs(2))
+    assert last.cpu_total == .Some(200) && last.cpu_busy == .Some(120)
+    assert b[0].cpu == 40 && b[0].members[0].cpu == 40 && last.rest[0].cpu == 20
+    assert bloodtrail.model.permille(b[0].cpu, last.cpu_total.unwrap_or(0)) == 200
+}
+
+test "CPU: the first complete reading establishes a baseline, not a lifetime total" {
+    let s = State { root: "/system" }
+    let gap = Snapshot { time: 0 }
+    let g = cpu_groups(mut s, mut gap, .None, sample_procs(0))
+    assert gap.cpu_total.is_none() && g[0].cpu == 0
+    let first = Snapshot { time: 1 }
+    let a = cpu_groups(mut s, mut first, sample_times(1), sample_procs(1))
+    assert first.cpu_total.is_none() && a[0].cpu == 0
+    let last = Snapshot { time: 2 }
+    let b = cpu_groups(mut s, mut last, sample_times(2), sample_procs(2))
+    assert last.cpu_total == .Some(100) && b[0].cpu == 20 && last.rest[0].cpu == 10
+}
+
+test "CPU: a counter reset starts a new paired baseline" {
+    let s = State { root: "/system" }
+    let first = Snapshot { time: 0 }
+    let _ = cpu_groups(mut s, mut first, sample_times(0), sample_procs(0))
+    let reset = Snapshot { time: 1 }
+    let a = cpu_groups(mut s, mut reset, .Some((20, 30, 30)), sample_procs(1))
+    assert reset.cpu_total.is_none() && a[0].cpu == 0 && reset.rest[0].cpu == 0
+    let last = Snapshot { time: 2 }
+    let b = cpu_groups(mut s, mut last, .Some((60, 80, 80)), sample_procs(2))
+    assert last.cpu_total == .Some(100) && last.cpu_busy == .Some(60) && b[0].cpu == 20
+}

@@ -37,11 +37,13 @@ fn report(s: bloodtrail.scan.Snapshot) -> str {
     for a in s.apps {
         mem += a.mem
         cpu += a.cpu
-        o.push("  ${cut(a.name, 32)} ${cut(bloodtrail.model.bytes_text(a.mem), 9)} ${cut(bloodtrail.model.pct_text(bloodtrail.model.permille(a.cpu, all)), 7)} ${cut(opt(a.servers), 8)} ${cut(bloodtrail.model.use_text(a.mic, s.time), 12)} ${bloodtrail.model.use_text(a.cam, s.time)}\n")
+        let share = if s.cpu_total.is_some() { bloodtrail.model.pct_text(bloodtrail.model.permille(a.cpu, all)) } else { "unknown" }
+        o.push("  ${cut(a.name, 32)} ${cut(bloodtrail.model.bytes_text(a.mem), 9)} ${cut(share, 7)} ${cut(opt(a.servers), 8)} ${cut(bloodtrail.model.use_text(a.mic, s.time), 12)} ${bloodtrail.model.use_text(a.cam, s.time)}\n")
     }
     let rest = if used > mem { used - mem } else { 0 }
     let rest_cpu = if busy > cpu { busy - cpu } else { 0 }
-    o.push("  ${cut(bloodtrail.sys.OTHER, 32)} ${cut(if rest > 0 { bloodtrail.model.bytes_text(rest) } else { "unknown" }, 9)} ${cut(bloodtrail.model.pct_text(bloodtrail.model.permille(rest_cpu, all)), 7)} ${bloodtrail.model.distinct(s.other_conns)}\n")
+    let rest_share = if s.cpu_total.is_some() { bloodtrail.model.pct_text(bloodtrail.model.permille(rest_cpu, all)) } else { "unknown" }
+    o.push("  ${cut(bloodtrail.sys.OTHER, 32)} ${cut(if rest > 0 { bloodtrail.model.bytes_text(rest) } else { "unknown" }, 9)} ${cut(rest_share, 7)} ${bloodtrail.model.distinct(s.other_conns)}\n")
     o
 }
 
