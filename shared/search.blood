@@ -1,0 +1,43 @@
+/// Match task groups using only information already collected for the task list.
+namespace bloodtrail.search
+
+pub fn query(text: str) -> str { std.text.lower(text.trim()) }
+
+fn matches(text: str, q: str) -> bool { std.text.lower(text).contains(q) }
+
+fn name_pid_matches(p: bloodtrail.model.Member, q: str) -> bool { matches(p.name, q) || "${p.pid}" == q }
+
+fn conn_matches(c: bloodtrail.model.Conn, q: str) -> bool {
+    matches(c.addr, q) || "${c.port}" == q || "${c.pid}" == q
+}
+
+/// An app or one of its known executable paths matches. The snapshot does not associate paths with individual members.
+pub fn app_name_matches(a: bloodtrail.model.App, q: str) -> bool {
+    if q.is_empty() || matches(a.name, q) || matches(a.path, q) { return true }
+    for path in a.paths { if matches(path, q) { return true } }
+    false
+}
+
+/// The member itself, or a connection known to belong to it, matches.
+pub fn member_matches(p: bloodtrail.model.Member, conns: Vec<bloodtrail.model.Conn>, q: str) -> bool {
+    if name_pid_matches(p, q) { return true }
+    for c in conns { if c.pid == p.pid && conn_matches(c, q) { return true } }
+    false
+}
+
+pub fn app_matches(a: bloodtrail.model.App, q: str) -> bool {
+    if app_name_matches(a, q) { return true }
+    for p in a.members { if name_pid_matches(p, q) { return true } }
+    for c in a.conns { if conn_matches(c, q) { return true } }
+    false
+}
+
+/// Other processes have names/PIDs and known connections, but not paths in the snapshot.
+pub fn rest_matches(name: str, ps: Vec<bloodtrail.model.Member>, conns: Vec<bloodtrail.model.Conn>, q: str) -> bool {
+    if rest_name_matches(name, q) { return true }
+    for p in ps { if name_pid_matches(p, q) { return true } }
+    for c in conns { if conn_matches(c, q) { return true } }
+    false
+}
+
+pub fn rest_name_matches(name: str, q: str) -> bool { q.is_empty() || matches(name, q) }

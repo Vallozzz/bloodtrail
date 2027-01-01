@@ -1,0 +1,38 @@
+namespace bloodtrail.search
+
+fn fixture() -> bloodtrail.model.App {
+    bloodtrail.model.App {
+        name: "Example Browser", key: "browser", path: "/opt/browser/bin/browser",
+        paths: ["/custom/Renderer"],
+        members: [bloodtrail.model.Member { pid: 7089, name: "Web Helper", mem: 10, cpu: 5 }],
+        conns: [bloodtrail.model.Conn { pid: 7089, addr: "2001:db8::123", port: 8443 }]
+    }
+}
+
+test "search matches names, paths, PIDs and remote endpoints" {
+    let a = fixture()
+    for v in [" EXAMPLE browser ", "browser/bin", "custom/renderer", "HELPER", "7089", "DB8::123", "8443", "  "] {
+        assert app_matches(a, query(v))
+    }
+    for v in ["not here", "708", "443", "2001:db9"] { assert !app_matches(a, query(v)) }
+}
+
+test "search uses available values without guessing at unknown ones" {
+    let a = bloodtrail.model.App { key: "empty", name: "Unknown", path: "" }
+    assert app_matches(a, query("unknown")) && app_matches(a, query(""))
+    assert !app_matches(a, query("443")) && !app_matches(a, query("123"))
+    assert !rest_matches("system", [], [], query("443"))
+    assert rest_matches("system", [], [], query("SYSTEM"))
+}
+
+test "connection search identifies the owning member rather than other processes" {
+    let a = fixture()
+    let p = a.members[0]
+    let other = bloodtrail.model.Member { pid: 3, name: "other", mem: 1, cpu: 1 }
+    assert member_matches(p, a.conns, query("db8::123"))
+    assert member_matches(p, a.conns, query("8443"))
+    assert !member_matches(other, a.conns, query("db8::123"))
+    assert !member_matches(other, a.conns, query("8443"))
+    assert app_name_matches(a, query("custom/renderer"))
+    assert !app_name_matches(a, query("8443"))
+}

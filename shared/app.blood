@@ -3,7 +3,7 @@ namespace bloodtrail.app
 
 @derive(Copy, Eq) pub enum Page { Trail, Tasks, Junk, Startup, Autopsy, Kind }
 @derive(Copy, Eq) pub enum Hit { Nothing, Tab(u64), Memory, Cpu, App(u64), Kind(u64), Item(u64), Row(u64), Sort(u64), Rest, Back, Shut(u64), Clean, Yes, No }
-@derive(Copy, Eq) pub enum Msg { Hover(Hit), Click(Hit), Scroll(i64), Step(i64), Open }
+pub enum Msg { Hover(Hit), Click(Hit), Scroll(i64), Step(i64), Open, Search(str), ClearSearch }
 
 /// One coloured part of the iris.
 pub struct Part { pub key: str, pub amount: f64 }
@@ -60,6 +60,7 @@ pub struct State {
     /// Tasks: the column that sorts, and the app whose processes are listed, or REST.
     pub sort: u64 = 2
     pub open: str = ""
+    pub search: str = ""
     /// Milliseconds since the current page opened; drives the opening motion.
     pub age: u64 = 0
     pub fresh: bool = true
@@ -319,8 +320,10 @@ fn hit_tasks(s: State, x: f32, y: f32) -> Hit {
 /// Apps in the task list's order.
 pub fn task_order(s: State) -> Vec<u64> {
     let keys: Vec<(u64, u64)> = []
+    let q = bloodtrail.search.query(s.search)
     for i in 0..s.snap.apps.len() {
         let a = s.snap.apps[i]
+        if !bloodtrail.search.app_matches(a, q) { continue }
         keys.push((match s.sort { 1 => a.procs, 2 => a.mem, 3 => a.cpu, 4 => a.servers.unwrap_or(0), _ => 0 }, i))
     }
     if s.sort == 0 { keys.sort_by { a, b => std.text.lower(s.snap.apps[a.1].name).cmp(std.text.lower(s.snap.apps[b.1].name)) } } else {
@@ -346,18 +349,31 @@ fn inner_order(ms: Vec<bloodtrail.model.Member>, cpu: bool) -> Vec<u64> {
 /// its processes, then these.
 pub fn task_lines(s: State) -> Vec<(u64, Option<u64>)> {
     let out: Vec<(u64, Option<u64>)> = []
+    let query = bloodtrail.search.query(s.search)
     for i in task_order(s) {
         out.push((i, .None))
         if s.snap.apps[i].key != s.open { continue }
-        for q in inner_order(s.snap.apps[i].members, s.sort == 3) { out.push((i, .Some(q))) }
+        let a = s.snap.apps[i]
+        let whole = bloodtrail.search.app_name_matches(a, query)
+        for q in inner_order(a.members, s.sort == 3) {
+            if whole || bloodtrail.search.member_matches(a.members[q], a.conns, query) { out.push((i, .Some(q))) }
+        }
     }
     let past = s.snap.apps.len()
+    if !show_rest(s) { return out }
     out.push((past, .None))
     if s.open == REST {
-        out.push((past, .Some(s.snap.rest.len())))
-        for q in inner_order(s.snap.rest, s.sort == 3) { out.push((past, .Some(q))) }
+        let whole = bloodtrail.search.rest_name_matches(bloodtrail.sys.OTHER, query)
+        if whole { out.push((past, .Some(s.snap.rest.len()))) }
+        for q in inner_order(s.snap.rest, s.sort == 3) {
+            if whole || bloodtrail.search.member_matches(s.snap.rest[q], s.snap.other_conns, query) { out.push((past, .Some(q))) }
+        }
     }
     out
+}
+
+fn show_rest(s: State) -> bool {
+    bloodtrail.search.rest_matches(bloodtrail.sys.OTHER, s.snap.rest, s.snap.other_conns, bloodtrail.search.query(s.search))
 }
 
 fn segment(s: State, x: f32, y: f32) -> Hit {
@@ -855,6 +871,19 @@ fn tasks_page(s: State, mut v: ui.View<Msg>, mut n: u64, g: Sheet) {
     }
     mono(mut v, mut n, g, 32.0, 788.0, 13.0, dim(), "Click a program to see its processes, a heading to sort. Nothing closes without your yes.")
     if lines.len() > TASK_ROWS { mono_end(mut v, mut n, g, 1248.0, 788.0, 13.0, dim(), "${from + 1} to ${from + shown} of ${lines.len()}, scroll") }
+    if s.dialog.ask == .Nothing {
+        let st = v.style(ui.Style { bg: .Some(back()), border: .Some(line()), border_w: 1.0, color: .Some(bone()), font: ui.Font { size_pt: 13.0 * g.k, face: MONO, explicit_face: true } })
+        let pad = ui.Insets { left: g.x + 550.0 * g.k, top: g.y + 186.0 * g.k, right: 0.0, bottom: 0.0 }
+        v.col("task-search-box", ui.Box { pad }) { mut v =>
+            v.field("task-search", "Search name, PID, path, address or port", s.search, ui.FieldSpec { w: .Fixed(430.0 * g.k), h: .Fixed(28.0 * g.k), style: st }, search_changed)
+            v.on_key(ui.KeyIn.Escape, ui.Mods {}, .ClearSearch)
+        }
+        if !bloodtrail.search.query(s.search).is_empty() {
+            let groups: u64 = 0
+            for row in lines { if row.1.is_none() { groups += 1 } }
+            mono(mut v, mut n, g, 998.0, 205.0, 13.0, dim(), if groups == 0 { "No matches / Esc clears" } else { "$groups groups / Esc clears" })
+        }
+    }
 }
 
 /// One process under an opened line.
@@ -1274,7 +1303,13 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.key(ui.KeyIn.Right, ui.Mods {}, .Step(1))
     v.key(ui.KeyIn.Left, ui.Mods {}, .Step(-1))
     v.key(ui.KeyIn.Enter, ui.Mods {}, .Open)
-    v.key(ui.KeyIn.Escape, ui.Mods {}, .Click(.Back))
+    v.key(ui.KeyIn.Escape, ui.Mods {}, escape(s))
+}
+
+/// Escape dismisses a dialog first; otherwise it also clears a TASKS query
+/// after focus has moved away from the editor.
+fn escape(s: State) -> Msg {
+    if s.dialog.ask == .Nothing && s.page == .Tasks && !s.search.is_empty() { .ClearSearch } else { .Click(.Back) }
 }
 
 /// Whether hovering `h` would change nothing.
@@ -1390,6 +1425,15 @@ pub fn settle(mut s: State, now: u64) {
     if s.dialog.since is .Some(t) { if now >= t + 6000 { s.dialog.guard = barred(s); turn(mut s, .Stuck) } }
 }
 
+fn search_changed(move value: str) -> Msg { .Search(move value) }
+
+fn reset_search_list(mut s: State) {
+    s.scroll = 0
+    s.hover = ""
+    s.hover_rest = false
+    s.open = ""
+}
+
 pub fn update(mut s: State, m: Msg) {
     if s.dialog.ask != .Nothing {
         match m {
@@ -1437,7 +1481,10 @@ pub fn update(mut s: State, m: Msg) {
             if m is .Step(_) && !sheet {
                 // The keys walk along the iris.
                 let q = if s.page == .Tasks { task_dial(s) } else { dial(s) }
-                if q.parts.len() == 0 { return }
+                if q.parts.len() == 0 {
+                    if s.page == .Tasks { s.hover = ""; s.hover_rest = false }
+                    return
+                }
                 let last = q.parts.len().to_i64() - 1
                 let at: i64 = if d > 0 { -1 } else { last + 1 }
                 if s.hover_rest && s.page == .Tasks { at = last }
@@ -1452,9 +1499,16 @@ pub fn update(mut s: State, m: Msg) {
                 if !sheet { s.hover = ""; s.hover_rest = false }
             }
         }
+        .Search(value) => {
+            if s.page == .Tasks && s.search != value {
+                s.search = value.clone()
+                reset_search_list(mut s)
+            }
+        }
+        .ClearSearch => { if s.page == .Tasks { s.search = ""; reset_search_list(mut s) } }
         .Open => {
-            if s.page == .Tasks && s.hover_rest { toggle_rest(mut s) }
-            if s.page == .Tasks && index_of(s, s.hover) is .Some(i) { toggle(mut s, i) }
+            if s.page == .Tasks && s.hover_rest && show_rest(s) { toggle_rest(mut s) }
+            if s.page == .Tasks && index_of(s, s.hover) is .Some(i) && task_order(s).contains(i) { toggle(mut s, i) }
             if s.page == .Trail && index_of(s, s.hover) is .Some(i) { s.picked = s.snap.apps[i].key.clone(); s.origin = .Trail; go(mut s, .Autopsy) }
             if s.page == .Junk && !s.hover.is_empty() { s.picked = s.hover.clone(); go(mut s, .Kind) }
         }
@@ -1518,7 +1572,7 @@ fn toggle_rest(mut s: State) { s.open = if s.open == REST { "" } else { REST.clo
 fn task_dial(s: State) -> Dial {
     let d = Dial {}
     for i in task_order(s) { d.parts.push(Part { key: s.snap.apps[i].key.clone(), amount: 0.0 }) }
-    d.parts.push(Part { key: REST.clone(), amount: 0.0 })
+    if show_rest(s) { d.parts.push(Part { key: REST.clone(), amount: 0.0 }) }
     d
 }
 
@@ -1529,10 +1583,20 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
 
 fn ms() -> u64 needs { bloodtrail.sys.Sys } { bloodtrail.sys.now() / 10000 }
 
+/// A fresh snapshot may remove the member or connection that made a row match.
+fn reconcile_task_hover(mut s: State) {
+    if s.page != .Tasks { return }
+    if s.hover_rest && !show_rest(s) { s.hover_rest = false }
+    if s.hover.is_empty() { return }
+    let .Some(i) = index_of(s, s.hover) else { s.hover = ""; return }
+    if !bloodtrail.search.app_matches(s.snap.apps[i], bloodtrail.search.query(s.search)) { s.hover = "" }
+}
+
 fn take(mut s: State, mut scan: bloodtrail.scan.State, me: u32) needs { bloodtrail.sys.Sys } {
     s.snap = bloodtrail.scan.sample(mut scan)
     weigh(mut s, me)
     arrange(mut s)
+    reconcile_task_hover(mut s)
 }
 
 /// This app's own memory, read the same way as everyone else's.

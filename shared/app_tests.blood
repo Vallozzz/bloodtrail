@@ -451,3 +451,141 @@ test "the startup grid follows the keys and the highlighted segment" {
     update(mut s, .Step(1))
     assert first_row(s) == 1 && same(s, .Item(21))
 }
+
+test "task search filters rows, hits and keys together" {
+    let s = two()
+    update(mut s, .Click(.Tab(1)))
+    update(mut s, .Click(.Row(1)))
+    s.scroll = 500
+    s.hover = "large"
+    update(mut s, .Search("SMALL"))
+    assert s.search == "SMALL" && s.scroll == 0 && s.hover.is_empty() && s.open.is_empty()
+    let l = task_lines(s)
+    assert l.len() == 1 && l[0] == (0u64, Option<u64>.None)
+    assert hit(s, 100.0, 262.0) == .Row(0) && hit(s, 100.0, 290.0) == .Nothing
+    assert hit(s, 1160.0, 262.0) == .App(0) && hit(s, 1220.0, 262.0) == .Shut(0)
+    update(mut s, .Click(.Shut(0)))
+    assert s.dialog.ask == .Close && s.dialog.name == "small" && s.wish == .Look
+    update(mut s, .Search("large"))
+    assert s.search == "SMALL" && s.dialog.name == "small"
+    update(mut s, .Click(.No))
+    assert s.wish == .Nothing && s.dialog.ask == .Nothing
+    update(mut s, .Click(.Sort(0)))
+    update(mut s, .Step(1))
+    assert s.hover == "small"
+    update(mut s, .Open)
+    assert s.open == "small" && task_lines(s).len() == 3
+    update(mut s, .ClearSearch)
+    assert s.search.is_empty() && s.open.is_empty() && task_lines(s).len() == 3
+}
+
+test "empty task matches remain empty after scrolling or opening" {
+    let s = two()
+    update(mut s, .Click(.Tab(1)))
+    s.search = "no-such-app"
+    assert task_lines(s).len() == 0 && task_order(s).len() == 0
+    update(mut s, .Scroll(3))
+    update(mut s, .Step(1))
+    assert first_row(s) == 0 && s.hover.is_empty() && !s.hover_rest
+    s.hover = "large"
+    update(mut s, .Open)
+    assert s.open.is_empty() && s.wish == .Nothing
+    update(mut s, .Step(1))
+    assert s.hover.is_empty() && !s.hover_rest
+    assert hit(s, 1210.0, 262.0) == .Nothing
+}
+
+test "task search matches other processes and connections" {
+    let s = two()
+    s.page = .Tasks
+    s.snap.rest = [bloodtrail.model.Member { pid: 987, name: "helperd", mem: 8, cpu: 1 }, bloodtrail.model.Member { pid: 654, name: "otherd", mem: 20, cpu: 2 }]
+    s.snap.other_conns = [bloodtrail.model.Conn { pid: 987, addr: "2001:db8::1", port: 53 }]
+    for q in ["987", "HELPERD", "DB8::", "53"] {
+        s.search = q.clone()
+        let l = task_lines(s)
+        assert l.len() == 1 && l[0].0 == s.snap.apps.len()
+        assert hit(s, 100.0, 262.0) == .Rest
+        update(mut s, .Click(.Rest))
+        let open = task_lines(s)
+        assert open.len() == 2 && open[1] == (s.snap.apps.len(), .Some(0))
+        update(mut s, .Click(.Rest))
+    }
+}
+
+test "task search shows only matching members when an app name does not match" {
+    let s = two()
+    s.page = .Tasks
+    s.snap.apps[0].conns = [bloodtrail.model.Conn { pid: 7, addr: "192.0.2.1", port: 2345 }]
+    for q in ["one.exe", "7", "192.0.2.1", "2345"] {
+        update(mut s, .Search(q.clone()))
+        update(mut s, .Click(.Row(0)))
+        let l = task_lines(s)
+        let seen = false
+        for row in l {
+            if row.0 == 0 && row.1.is_some() { assert row.1 == .Some(0); seen = true }
+        }
+        assert seen
+    }
+}
+
+test "task search field receives text instead of global keyboard shortcuts" {
+    let s = two()
+    update(mut s, .Click(.Tab(1)))
+    s.age = OPENING_MS
+    let w = ui.Scene.open<Msg>(1024, 1280.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Down { x: 620.0, y: 198.0 }, draw, on)
+    w.input_with(mut s, .Up { x: 620.0, y: 198.0 }, draw, on)
+    let keys: Vec<u32> = ['1', 'm', 'c']
+    for c in keys { w.input_with(mut s, .Key { key: .Char { ch: c } }, draw, on) }
+    assert s.page == .Tasks && s.search == "1mc" && !s.cpu
+    w.input_with(mut s, .Key { key: .Escape }, draw, on)
+    assert s.search.is_empty()
+    // Click a matching row, then Escape must clear even after leaving the editor.
+    w.input_with(mut s, .Down { x: 620.0, y: 198.0 }, draw, on)
+    w.input_with(mut s, .Up { x: 620.0, y: 198.0 }, draw, on)
+    let keys2: Vec<u32> = ['s', 'm', 'a', 'l', 'l']
+    for c in keys2 { w.input_with(mut s, .Key { key: .Char { ch: c } }, draw, on) }
+    assert s.search == "small"
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Down { x: 100.0, y: 262.0 }, draw, on)
+    w.input_with(mut s, .Up { x: 100.0, y: 262.0 }, draw, on)
+    assert s.open == "small"
+    w.input_with(mut s, .Key { key: .Escape }, draw, on)
+    assert s.search.is_empty() && s.open.is_empty()
+}
+
+test "Escape first cancels a close dialog before clearing a task query" {
+    let s = two()
+    update(mut s, .Click(.Tab(1)))
+    update(mut s, .Search("small"))
+    update(mut s, .Click(.Shut(0)))
+    assert s.dialog.ask == .Close
+    let m = escape(s)
+    update(mut s, m)
+    assert s.dialog.ask == .Nothing && s.search == "small" && s.wish == .Nothing
+    let m2 = escape(s)
+    update(mut s, m2)
+    assert s.search.is_empty()
+}
+
+
+test "a fresh task snapshot clears a highlight that no longer matches" {
+    let s = two()
+    s.page = .Tasks
+    s.search = "443"
+    s.hover = "small"
+    reconcile_task_hover(mut s)
+    assert s.hover == "small"
+    s.snap.apps[0].conns = []
+    reconcile_task_hover(mut s)
+    assert s.hover.is_empty()
+    s.snap.other_conns = [bloodtrail.model.Conn { pid: 987, addr: "192.0.2.1", port: 443 }]
+    s.hover_rest = true
+    reconcile_task_hover(mut s)
+    assert s.hover_rest
+    s.snap.other_conns = []
+    reconcile_task_hover(mut s)
+    assert !s.hover_rest
+}
