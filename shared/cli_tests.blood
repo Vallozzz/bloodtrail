@@ -1,0 +1,17 @@
+namespace bloodtrail.cli
+
+test "terminal report shows unknown CPU for app and system when the interval is unavailable" {
+    let app = bloodtrail.model.App { key: "fixture", name: "Fixture", path: "/opt/fixture/app", mem: 10 }
+    let s = bloodtrail.scan.Snapshot { time: 1, mem_used: .Some(20), apps: [move app] }
+    let out = report(s)
+    assert out.contains("${cut("Fixture", 32)} ${cut("10 B", 9)} ${cut("unknown", 7)}")
+    assert out.contains("${cut(bloodtrail.sys.OTHER, 32)} ${cut("10 B", 9)} ${cut("unknown", 7)}")
+}
+
+test "terminal report keeps the app and system percentages for a complete interval" {
+    let app = bloodtrail.model.App { key: "fixture", name: "Fixture", path: "/opt/fixture/app", mem: 10, cpu: 20 }
+    let s = bloodtrail.scan.Snapshot { time: 1, mem_used: .Some(20), cpu_total: .Some(100), cpu_busy: .Some(60), apps: [move app] }
+    let out = report(s)
+    assert out.contains("${cut("Fixture", 32)} ${cut("10 B", 9)} ${cut("20.0%", 7)}")
+    assert out.contains("${cut(bloodtrail.sys.OTHER, 32)} ${cut("10 B", 9)} ${cut("40.0%", 7)}")
+}
