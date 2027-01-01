@@ -5,6 +5,7 @@ namespace bloodtrail.scan
 pub struct State {
     idle: u64 = 0
     busy_total: u64 = 0
+    cpu_at: u64 = 0
     cpu: Map<str, u64> = Map.new()
     paths: Map<str, Option<str>> = Map.new()
     names: Map<str, str> = Map.new()
@@ -42,7 +43,20 @@ pub fn State.new() -> State needs { bloodtrail.sys.Sys } {
 
 /// CPU totals and per-process times must use the same pair of successful readings.
 /// Do not advance either baseline until both readings are available.
-fn cpu_groups(mut s: State, mut snap: Snapshot, times: Option<(u64, u64, u64)>, ps: Vec<bloodtrail.model.Proc>) -> Vec<bloodtrail.model.App> {
+fn cpu_groups(mut s: State, mut snap: Snapshot, times: Option<(u64, u64, u64)>, ps: Vec<bloodtrail.model.Proc>, read_at: u64, hides_cpu: bool) -> Vec<bloodtrail.model.App> {
+    // A missing process reading is not necessarily a new process. Only count its
+    // lifetime CPU if its recorded creation falls inside the sampling interval.
+    let cpu: Map<str, u64> = Map.new()
+    if times.is_some() {
+        for p in ps {
+            let k = bloodtrail.model.cpu_key(p)
+            let known = p.readable || !hides_cpu
+            let born_in_interval = s.ready && p.created > s.cpu_at && p.created <= snap.time
+            // The old baseline will be replaced below, after grouping this complete sample.
+            if !known || (s.cpu.lookup(k).is_none() && !born_in_interval) { s.cpu.insert(k.clone(), p.cpu) }
+            if known { cpu.insert(move k, p.cpu) }
+        }
+    }
     let apps = bloodtrail.model.group(ps, s.root, s.cpu)
     snap.rest = bloodtrail.model.others(ps, s.root, s.cpu)
     if times is .Some(t) {
@@ -55,9 +69,8 @@ fn cpu_groups(mut s: State, mut snap: Snapshot, times: Option<(u64, u64, u64)>, 
                 snap.cpu_busy = .Some(total - idle)
             }
         }
-        let cpu: Map<str, u64> = Map.new()
-        for p in ps { cpu.insert(bloodtrail.model.cpu_key(p), p.cpu) }
         s.cpu = move cpu
+        s.cpu_at = read_at
         s.idle = t.0
         s.busy_total = all
         s.ready = true
@@ -78,6 +91,7 @@ pub fn sample(mut s: State) -> Snapshot needs { bloodtrail.sys.Sys } {
     }
     let times = bloodtrail.sys.cpu_times()
     let raw = bloodtrail.sys.snapshot()
+    let read_at = bloodtrail.sys.now()
     if bloodtrail.sys.memory_use() is .Some(m) {
         snap.mem_total = .Some(m.0)
         snap.mem_used = .Some(m.1)
@@ -98,7 +112,7 @@ pub fn sample(mut s: State) -> Snapshot needs { bloodtrail.sys.Sys } {
         paths.insert(move k, p.clone())
         ps[i].path = move p
     }
-    let apps = cpu_groups(mut s, mut snap, times, ps)
+    let apps = cpu_groups(mut s, mut snap, times, ps, read_at, bloodtrail.sys.HIDES_CPU)
     bloodtrail.model.guard(mut apps, ps, bloodtrail.sys.Sys.own_pid())
     bloodtrail.model.attach_conns(mut apps, ps, s.root, conns, complete)
     uses(mut apps)
