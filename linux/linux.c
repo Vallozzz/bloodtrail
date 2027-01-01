@@ -202,6 +202,48 @@ uint64_t bt_env(const uint8_t *p, size_t n, uint8_t *out, size_t cap) {
 // 0 nothing there, 1 something, 2 a folder itself and not a link to one.
 int32_t bt_exists(const uint8_t *p, size_t n) { char c[PATH_MAX]; struct stat s; return cpath(p, n, c) && lstat(c, &s) == 0 ? (S_ISDIR(s.st_mode) ? 2 : 1) : 0; }
 
+static int executable(const char *path) {
+    struct stat s;
+    return stat(path, &s) == 0 && S_ISREG(s.st_mode) && access(path, X_OK) == 0;
+}
+
+// A desktop file's TryExec is an executable path or name, not a command to run.
+int32_t bt_try_exec_present(const uint8_t *p, size_t n) {
+    char name[PATH_MAX]; if (!cpath(p, n, name)) return 0;
+    // Decode the desktop entry string escapes before checking the actual file.
+    char *to = name;
+    for (char *q = name; *q; q++) {
+        char c = *q;
+        if (c == '\\') {
+            switch (*++q) {
+            case 's': c = ' '; break;
+            case 'n': c = '\n'; break;
+            case 't': c = '\t'; break;
+            case 'r': c = '\r'; break;
+            case '\\': c = '\\'; break;
+            default: return 0;
+            }
+        }
+        *to++ = c;
+    }
+    *to = 0;
+    if (*name == '/') return executable(name);
+    if (strchr(name, '/')) return 0;
+    const char *path = getenv("PATH"); if (!path) path = "/bin:/usr/bin";
+    for (;;) {
+        const char *end = strchr(path, ':');
+        size_t len = end ? (size_t)(end - path) : strlen(path);
+        if (len < PATH_MAX) {
+            char file[PATH_MAX];
+            int k = len ? snprintf(file, sizeof file, "%.*s/%s", (int)len, path, name) : snprintf(file, sizeof file, "%s", name);
+            if (k >= 0 && k < (int)sizeof file && executable(file)) return 1;
+        }
+        if (!end) break;
+        path = end + 1;
+    }
+    return 0;
+}
+
 #include "wipe.h"
 
 // Folder listing: names and sizes only. No file is opened here.
