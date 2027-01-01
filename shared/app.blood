@@ -1106,6 +1106,7 @@ fn kind_page(s: State, mut v: ui.View<Msg>, mut n: u64, g: Sheet) {
     }
     let word = clean_word(s)
     if !word.is_empty() {
+        mono(mut v, mut n, g, 40.0, 410.0, 13.0, dim(), bloodtrail.junk.about(kind))
         mark(mut v, mut n, g, s.art, 48.0, 740.0, 210.0, 28.0)
         mono_mid(mut v, mut n, g, 153.0, 759.0, 15.0, bone(), word)
         if s.job.phase == .Idle { mono(mut v, mut n, g, 286.0, 759.0, 13.0, dim(), "This only looks. Nothing is deleted.") }
