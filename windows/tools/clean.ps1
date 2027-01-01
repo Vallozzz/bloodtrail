@@ -24,6 +24,8 @@ $stay=@("$T\new.tmp","$T\mixed\old.txt","$T\mixed\new.txt","$T\withlink\old.txt"
 # A folder goes whole or stays whole, whatever keeps one part of it. A loaded library has no open file.
 $whole="$T\grew\old1","$T\grew\old2","$T\ro\x","$T\ro\y","$T\lib\data"; $whole | % { F $_ }; $stay+=$whole+"$T\lib\l.dll","$T\read.txt"; F "$T\read.txt"
 Copy-Item "$env:SystemRoot\System32\version.dll" "$T\lib\l.dll"; [void][IO.Directory]::CreateDirectory("$T\grew\empty"); [void][IO.Directory]::CreateDirectory("$T\hollow\a"); [void][IO.Directory]::CreateDirectory("$T\hollow\b")
+# Two names of one file: removing the first changes the second.
+$twins="$T\twins\one","$T\twins\other"; $twins | % { F $_ }; [void](New-Item -ItemType HardLink -Path "$T\twins\two" -Target "$T\twins\one"); $stay+=$twins+"$T\twins\two"
 # Browsers and Discord: passwords and history lie right beside the caches.
 $V="$L\Vivaldi\User Data"; $go+="$V\Default\Cache\Cache_Data\f_01","$V\Default\Code Cache\js\x_0","$V\Default\GPUCache\data_1","$V\ShaderCache\data_0"
 $stay+="$V\Default\Cookies","$V\Default\History","$V\Default\Login Data","$V\Local State","$V\Profile 1\Cache\Cookies","$V\Profile 1\Cache\f_02","$V\Default\Cache\Cache_Data\late\n_1"
