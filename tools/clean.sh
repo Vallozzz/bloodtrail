@@ -38,6 +38,7 @@ s "$T/new.tmp"; new "$T/new.tmp" 25; s "$T/read.txt"; if [ $mac ]; then touch -a
 s "$T/open/held.txt"; s "$T/open/other.txt"; s "$T/cwd/other.txt"; s "$T/purse/wallet.dat"; s "$T/purse/old.txt"; s "$T/.hidden/old.txt"; s "$T/changed.tmp"; f "$T/turned/x.txt"; mkdir -p "$T/pipe"; mkfifo "$T/pipe/p"; s "$T/pipe/old.txt"
 [ $mac ] && s "$T/com.apple.thing/old.txt" || s "$T/systemd-private-x/old.txt"
 # A folder goes whole or stays whole, whatever keeps one part of it.
+s "$T/twins/one"; ln "$T/twins/one" "$T/twins/two" || bad=1; stay+=("$T/twins/two"); s "$T/twins/other"
 s "$T/grew/old1"; s "$T/grew/old2"; mkdir -p "$T/grew/empty"; s "$T/ro/top"; s "$T/ro/sub/y"; chmod 555 "$T/ro/sub"; mkdir -p "$T/hollow/a" "$T/hollow/b"; g "$T/whole/a"; mkdir -p "$T/whole/empty"
 s "$T/lib/data"; s "$T/locked/x"; s "$T/locked/y"; if [ $mac ]; then chflags uchg "$T/locked/y"; s "$T/acl/x"; s "$T/acl/y"; chmod +a "everyone deny delete" "$T/acl/y"; else sudo chattr +i "$T/locked/y" || bad=1; fi
 mkdir -p "$X/bin"; printf 'int x;\n' > "$X/l.c"; cc -shared -fPIC -o "$T/lib/l.so" "$X/l.c"; stay+=("$T/lib/l.so")
