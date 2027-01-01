@@ -51,6 +51,10 @@ static uint64_t boot(void) {
     free(line); fclose(f); return v;
 }
 
+// Now, counted the way start times are: from the same boot moment, which Linux gives in whole seconds only.
+// The ordinary clock can be a second or more away from that, and a new program would look older than it is.
+uint64_t bt_birth_clock(void) { struct timespec t; clock_gettime(CLOCK_BOOTTIME, &t); return boot() + (uint64_t)t.tv_sec * 10000000ull + (uint64_t)t.tv_nsec / 100ull; }
+
 // Used is what programs could not get: total minus available, as in `free`.
 int32_t bt_memory(uint64_t *total, uint64_t *used) {
     char b[8192]; if (slurp("/proc/meminfo", b, sizeof b) < 0) return 0;

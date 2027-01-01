@@ -25,12 +25,19 @@ pactl list source-outputs | grep -E '^Source|Source:|process.id'
 ok "a microphone in use" "$("$T" devices $m)" "IN USE NOW,unknown"; ok "a camera in use" "$("$T" devices $c)" "unknown,IN USE NOW"
 ok "and without any connection" "$(sudo unshare -n sudo -u "$(id -un)" "$T" devices $c | cut -d, -f2)" "IN USE NOW"
 kill $m; sleep 1; ok "recording the speakers is not a microphone" "$("$T" devices $o)" "unknown,unknown"; kill $o $c
+echo "== a program started between two readings shows its work at once"
+cp "$(realpath /usr/bin/python3)" "$H/burner"; seen=
+for i in 1 2 3 4 5 6; do
+  "$D/bt" --tsv > "$H/burn" & r=$!; sleep "0.$((i + 2))"; setsid -f "$H/burner" -c 'import time; e=time.time()+4
+while time.time()<e: pass' >/dev/null 2>&1; wait $r; b=$(awk -F'\t' '$1=="app"&&$9~/burner$/{print $4}' "$H/burn"); echo "  cpu ${b:-not listed}"; [ "${b:-0}" -gt 0 ] && seen="$seen+"; pkill -f "^$H/burner"; sleep 0.37
+done; ok "all six times" "$seen" "++++++"
 echo "== work of 100 readings, $(ls -d /proc/[0-9]* | wc -l) processes"; time "$T" samples "$(printf "%0100d" 0)"
 echo "== startup files"
 export HOME_WAS=$HOME; X="$H/home"; U="$X/.config/autostart"; mkdir -p "$X" "$H/xdg/autostart"
 printf '[Desktop Entry]\nType=Application\nName=For all\nExec=true\n' > "$H/xdg/autostart/all.desktop"; printf '[Desktop Entry]\nName=Plumbing\nNoDisplay=true\n' > "$H/xdg/autostart/hid.desktop"; cp -r "$H/xdg" "$H/xdg.was"
 bt() { HOME=$X XDG_CONFIG_HOME= XDG_CACHE_HOME= XDG_DATA_HOME= XDG_CONFIG_DIRS="$H/xdg" "$@"; }; state() { bt "$D/bt" --tsv | awk -F'\t' -v n="$1" '$1=="start"&&$2==n{print $4","$5}'; }
 ok "an entry for all users is on" "$(state 'For all')" on,; ok "a hidden part of the desktop is not listed" "$(state Plumbing)" ""
+printf '[Desktop Entry]\nName=Gone\nTryExec=/nonexistent/program\n' > "$H/xdg/autostart/gone.desktop"; ok "an entry whose program is gone is not listed" "$(state Gone)" ""; rm "$H/xdg/autostart/gone.desktop"
 ok "it switches off" "$(bt "$T" off all.desktop)" true; ok "and says so" "$(state 'For all')" off,; ok "in a file of yours" "$(sed -n 2p "$U/all.desktop")" Hidden=true
 ok "it switches on" "$(bt "$T" on all.desktop)" true; ok "and says so" "$(state 'For all')" on,; ok "the one for all users is untouched" "$(diff -r "$H/xdg" "$H/xdg.was")" ""
 printf '[Desktop Entry]\nName=Linked\n' > "$H/real"; ln -s "$H/real" "$U/linked.desktop"; ok "a linked file is left alone" "$(bt "$T" off linked.desktop)" false; ok "no leftovers" "$(ls -A "$U" | tr '\n' ' ')" "all.desktop linked.desktop "

@@ -46,3 +46,12 @@ test "autostart lists only entries whose nonempty TryExec can run" {
         assert !names.contains("override.desktop")
     } }
 }
+
+test "a program started now is born between two looks at the birth clock" {
+    provide { bloodtrail.sys.Sys } {
+        let me = bloodtrail.sys.started(bloodtrail.sys.Sys.own_pid()).unwrap_or(0)
+        let now = bloodtrail.sys.birth_clock()
+        // This test program has just started: never in the future, and not a whole minute ago.
+        assert me > 0 && me <= now && now - me < 600000000
+    }
+}

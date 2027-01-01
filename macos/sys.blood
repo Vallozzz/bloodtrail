@@ -65,6 +65,9 @@ pub fn prepare() {}
 
 pub fn now() -> u64 needs { Sys } { Sys.now() }
 
+/// Now, on the clock that process start times use.
+pub fn birth_clock() -> u64 needs { Sys } { Sys.now() }
+
 /// macOS keeps its own programs here.
 pub fn system_root() -> str { "/system/" }
 

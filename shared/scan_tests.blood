@@ -12,16 +12,16 @@ fn sample_times(t: u64) -> Option<(u64, u64, u64)> {
 test "CPU: a failed counter reading keeps both baselines at the last complete sample" {
     let s = State { root: "/system" }
     let first = Snapshot { time: 0 }
-    let a = cpu_groups(mut s, mut first, sample_times(0), sample_procs(0), first.time, false)
+    let a = cpu_groups(mut s, mut first, sample_times(0), sample_procs(0), first.time, first.time, false)
     assert first.cpu_total.is_none() && a[0].cpu == 0 && first.rest[0].cpu == 0
 
     let gap = Snapshot { time: 1 }
-    let g = cpu_groups(mut s, mut gap, .None, sample_procs(1), gap.time, false)
+    let g = cpu_groups(mut s, mut gap, .None, sample_procs(1), gap.time, gap.time, false)
     assert gap.cpu_total.is_none() && g[0].cpu == 0 && gap.rest[0].cpu == 0
     assert g[0].mem == 10 && gap.rest[0].mem == 20
 
     let last = Snapshot { time: 2 }
-    let b = cpu_groups(mut s, mut last, sample_times(2), sample_procs(2), last.time, false)
+    let b = cpu_groups(mut s, mut last, sample_times(2), sample_procs(2), last.time, last.time, false)
     assert last.cpu_total == .Some(200) && last.cpu_busy == .Some(120)
     assert b[0].cpu == 40 && b[0].members[0].cpu == 40 && last.rest[0].cpu == 20
     assert bloodtrail.model.permille(b[0].cpu, last.cpu_total.unwrap_or(0)) == 200
@@ -30,65 +30,65 @@ test "CPU: a failed counter reading keeps both baselines at the last complete sa
 test "CPU: the first complete reading establishes a baseline, not a lifetime total" {
     let s = State { root: "/system" }
     let gap = Snapshot { time: 0 }
-    let g = cpu_groups(mut s, mut gap, .None, sample_procs(0), gap.time, false)
+    let g = cpu_groups(mut s, mut gap, .None, sample_procs(0), gap.time, gap.time, false)
     assert gap.cpu_total.is_none() && g[0].cpu == 0
     let first = Snapshot { time: 1 }
-    let a = cpu_groups(mut s, mut first, sample_times(1), sample_procs(1), first.time, false)
+    let a = cpu_groups(mut s, mut first, sample_times(1), sample_procs(1), first.time, first.time, false)
     assert first.cpu_total.is_none() && a[0].cpu == 0
     let last = Snapshot { time: 2 }
-    let b = cpu_groups(mut s, mut last, sample_times(2), sample_procs(2), last.time, false)
+    let b = cpu_groups(mut s, mut last, sample_times(2), sample_procs(2), last.time, last.time, false)
     assert last.cpu_total == .Some(100) && b[0].cpu == 20 && last.rest[0].cpu == 10
 }
 
 test "CPU: a counter reset starts a new paired baseline" {
     let s = State { root: "/system" }
     let first = Snapshot { time: 0 }
-    let _ = cpu_groups(mut s, mut first, sample_times(0), sample_procs(0), first.time, false)
+    let _ = cpu_groups(mut s, mut first, sample_times(0), sample_procs(0), first.time, first.time, false)
     let reset = Snapshot { time: 1 }
-    let a = cpu_groups(mut s, mut reset, .Some((20, 30, 30)), sample_procs(1), reset.time, false)
+    let a = cpu_groups(mut s, mut reset, .Some((20, 30, 30)), sample_procs(1), reset.time, reset.time, false)
     assert reset.cpu_total.is_none() && a[0].cpu == 0 && reset.rest[0].cpu == 0
     let last = Snapshot { time: 2 }
-    let b = cpu_groups(mut s, mut last, .Some((60, 80, 80)), sample_procs(2), last.time, false)
+    let b = cpu_groups(mut s, mut last, .Some((60, 80, 80)), sample_procs(2), last.time, last.time, false)
     assert last.cpu_total == .Some(100) && last.cpu_busy == .Some(60) && b[0].cpu == 20
 }
 
 test "CPU: an older process missing from the preceding snapshot does not report lifetime usage" {
     let s = State { root: "/system" }
     let first = Snapshot { time: 100 }
-    let _ = cpu_groups(mut s, mut first, sample_times(0), sample_procs(0), first.time, false)
+    let _ = cpu_groups(mut s, mut first, sample_times(0), sample_procs(0), first.time, first.time, false)
     let gap = Snapshot { time: 200 }
-    let _ = cpu_groups(mut s, mut gap, sample_times(1), [], gap.time, false)
+    let _ = cpu_groups(mut s, mut gap, sample_times(1), [], gap.time, gap.time, false)
     let recovered = Snapshot { time: 300 }
-    let a = cpu_groups(mut s, mut recovered, sample_times(2), sample_procs(2), recovered.time, false)
+    let a = cpu_groups(mut s, mut recovered, sample_times(2), sample_procs(2), recovered.time, recovered.time, false)
     assert recovered.cpu_total == .Some(100) && a[0].cpu == 0 && recovered.rest[0].cpu == 0
     let next = Snapshot { time: 400 }
-    let b = cpu_groups(mut s, mut next, sample_times(3), sample_procs(3), next.time, false)
+    let b = cpu_groups(mut s, mut next, sample_times(3), sample_procs(3), next.time, next.time, false)
     assert b[0].cpu == 20 && next.rest[0].cpu == 10
 }
 
 test "CPU: a process born inside the interval still contributes its accumulated CPU time" {
     let s = State { root: "/system" }
     let first = Snapshot { time: 100 }
-    let _ = cpu_groups(mut s, mut first, sample_times(0), [], first.time, false)
+    let _ = cpu_groups(mut s, mut first, sample_times(0), [], first.time, first.time, false)
     let next = Snapshot { time: 200 }
-    let a = cpu_groups(mut s, mut next, sample_times(1), [bloodtrail.model.Proc { pid: 321, created: 150, cpu: 20, private_ws: 10, path: .Some("/opt/fixture/app"), name: "app" }], next.time, false)
+    let a = cpu_groups(mut s, mut next, sample_times(1), [bloodtrail.model.Proc { pid: 321, created: 150, cpu: 20, private_ws: 10, path: .Some("/opt/fixture/app"), name: "app" }], next.time, next.time, false)
     assert next.cpu_total == .Some(100) && a[0].cpu == 20
 }
 
 test "CPU: an unreadable process counter is not treated as zero on recovery" {
     let s = State { root: "/system" }
     let first = Snapshot { time: 100 }
-    let _ = cpu_groups(mut s, mut first, sample_times(0), sample_procs(0), first.time, true)
+    let _ = cpu_groups(mut s, mut first, sample_times(0), sample_procs(0), first.time, first.time, true)
     let gap = Snapshot { time: 200 }
     let ps = sample_procs(1)
     ps[0].readable = false
     ps[0].cpu = 0
-    let _ = cpu_groups(mut s, mut gap, sample_times(1), ps, gap.time, true)
+    let _ = cpu_groups(mut s, mut gap, sample_times(1), ps, gap.time, gap.time, true)
     let recovered = Snapshot { time: 300 }
-    let a = cpu_groups(mut s, mut recovered, sample_times(2), sample_procs(2), recovered.time, true)
+    let a = cpu_groups(mut s, mut recovered, sample_times(2), sample_procs(2), recovered.time, recovered.time, true)
     assert recovered.cpu_total == .Some(100) && a[0].cpu == 0 && recovered.rest[0].cpu == 10
     let next = Snapshot { time: 400 }
-    let b = cpu_groups(mut s, mut next, sample_times(3), sample_procs(3), next.time, true)
+    let b = cpu_groups(mut s, mut next, sample_times(3), sample_procs(3), next.time, next.time, true)
     assert b[0].cpu == 20 && next.rest[0].cpu == 10
 }
 
@@ -97,12 +97,12 @@ test "CPU: unreadable memory does not discard an independently readable CPU coun
     let first = Snapshot { time: 100 }
     let initial = sample_procs(0)
     initial[0].path = .None
-    let _ = cpu_groups(mut s, mut first, sample_times(0), initial, first.time, false)
+    let _ = cpu_groups(mut s, mut first, sample_times(0), initial, first.time, first.time, false)
     let next = Snapshot { time: 200 }
     let ps = sample_procs(1)
     ps[0].path = .None
     ps[0].readable = false
-    let _ = cpu_groups(mut s, mut next, sample_times(1), ps, next.time, false)
+    let _ = cpu_groups(mut s, mut next, sample_times(1), ps, next.time, next.time, false)
     assert next.cpu_total == .Some(100)
     assert next.rest[0].pid == 321 && next.rest[0].cpu == 20
 }
@@ -110,22 +110,22 @@ test "CPU: unreadable memory does not discard an independently readable CPU coun
 test "CPU: a reused pid is a new process only when its creation is within the interval" {
     let s = State { root: "/system" }
     let first = Snapshot { time: 100 }
-    let _ = cpu_groups(mut s, mut first, sample_times(0), sample_procs(0), first.time, false)
+    let _ = cpu_groups(mut s, mut first, sample_times(0), sample_procs(0), first.time, first.time, false)
     let next = Snapshot { time: 200 }
     let ps = sample_procs(1)
     ps[0].created = 150
     ps[0].cpu = 15
     ps[1].created = 90
     ps[1].cpu = 90
-    let a = cpu_groups(mut s, mut next, sample_times(1), ps, next.time, false)
+    let a = cpu_groups(mut s, mut next, sample_times(1), ps, next.time, next.time, false)
     assert a[0].cpu == 15 && next.rest[0].cpu == 0
 }
 
 test "CPU: a birth during the preceding observation is not known to be new" {
     let s = State { root: "/system" }
     let first = Snapshot { time: 100 }
-    let _ = cpu_groups(mut s, mut first, sample_times(0), [], 120, false)
+    let _ = cpu_groups(mut s, mut first, sample_times(0), [], first.time, 120, false)
     let next = Snapshot { time: 200 }
-    let a = cpu_groups(mut s, mut next, sample_times(1), [bloodtrail.model.Proc { pid: 321, created: 110, cpu: 20, private_ws: 10, path: .Some("/opt/fixture/app"), name: "app" }], 220, false)
+    let a = cpu_groups(mut s, mut next, sample_times(1), [bloodtrail.model.Proc { pid: 321, created: 110, cpu: 20, private_ws: 10, path: .Some("/opt/fixture/app"), name: "app" }], next.time, 220, false)
     assert next.cpu_total == .Some(100) && a[0].cpu == 0
 }

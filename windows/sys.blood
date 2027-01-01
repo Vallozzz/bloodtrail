@@ -110,6 +110,9 @@ pub fn now() -> u64 needs { Sys } {
     t
 }
 
+/// Now, on the clock that process start times use.
+pub fn birth_clock() -> u64 needs { Sys } { now() }
+
 pub fn memory() -> Option<MemStatus> needs { Sys } {
     let m = MemStatus {}
     if Sys.memory_status(mut m) == 0 { return .None }

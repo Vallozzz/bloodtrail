@@ -6,6 +6,7 @@ namespace bloodtrail.sys
 pub extern service Sys {
     fn prepare() = "bt_prepare"
     fn now() -> u64 = "bt_now"
+    fn birth_clock() -> u64 = "bt_birth_clock"
     fn own_pid() -> u32 = "bt_own_pid"
     fn memory(mut total: u64, mut used: u64) -> i32 = "bt_memory"
     fn cpu(mut idle: u64, mut kernel: u64, mut user: u64) -> i32 = "bt_cpu"
@@ -72,6 +73,9 @@ fn text(b: Vec<u8>, n: u64) -> str { std.text.from_utf8_slice(b.view_of()[0..std
 pub fn prepare() needs { Sys } { Sys.prepare() }
 
 pub fn now() -> u64 needs { Sys } { Sys.now() }
+
+/// Now, on the clock that process start times use.
+pub fn birth_clock() -> u64 needs { Sys } { Sys.birth_clock() }
 
 pub fn system_root() -> str { "/usr/lib/systemd/" }
 
