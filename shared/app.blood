@@ -1340,6 +1340,8 @@ pub fn left(s: State) -> u64 {
     for t in s.dialog.targets {
         let on = false
         for a in s.snap.apps { for m in a.members { if m.pid == t.pid && m.created == t.created { on = true } } }
+        // A helper from a system folder moves to the system row when its parent exits.
+        for m in s.snap.rest { if m.pid == t.pid && m.created == t.created { on = true } }
         if on { k += 1 }
     }
     k

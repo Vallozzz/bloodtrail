@@ -420,3 +420,19 @@ test "stopping ends the work and shows what was done" {
 test "a long address keeps its end" {
     assert tail("abcdef", 6) == "abcdef" && tail("abcdefghij", 6) == "...hij"
 }
+
+test "a helper that outlives its app is still running" {
+    let s = state([fake("editor", 20, 1)])
+    update(mut s, .Click(.Shut(0)))
+    s.wish = .Nothing
+    turn(mut s, .Waiting)
+    s.dialog.since = .Some(1000)
+    s.snap.apps = []
+    s.snap.rest = [bloodtrail.model.Member { pid: 8, name: "two.exe", mem: 9, cpu: 1 }]
+    settle(mut s, 3000)
+    assert s.dialog.ask == .Waiting && s.dialog.left == 1
+    // The same number with another start time is another process.
+    s.snap.rest[0].created = 99
+    settle(mut s, 4000)
+    assert s.dialog.ask == .Closed && s.dialog.left == 0
+}
