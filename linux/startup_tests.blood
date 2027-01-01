@@ -1,0 +1,48 @@
+namespace bloodtrail.startup
+
+fn desktop(name: str, attempt: str) -> str { "[Desktop Entry]\nType=Application\nName=$name\nExec=/bin/true\n$attempt\n" }
+
+test "autostart lists only entries whose nonempty TryExec can run" {
+    provide { std.sys.Host } { provide { bloodtrail.sys.Sys } {
+        let d = std.r#test.TempDir.with_prefix("bloodtrail-tryexec")?
+        defer { std.r#test.TempDir.close_quiet(move d) }
+        let own = d.join("own")?
+        let all = d.join("all")?
+        std.sys.Fs.make_dir_all(own)?
+        std.sys.Fs.make_dir_all(all)?
+        let file = d.join("not-executable")?
+        std.sys.write_text(file, "not executable")?
+        let executable = d.join("space helper")?
+        std.sys.Fs.symlink("/bin/sh", executable)?
+        let escaped = executable.replace(" ", "\\s")
+        std.sys.write_text("$own/plain.desktop", desktop("Plain", ""))?
+        std.sys.write_text("$own/empty.desktop", desktop("Empty", "TryExec="))?
+        std.sys.write_text("$own/absolute.desktop", desktop("Absolute", "TryExec=/bin/sh"))?
+        std.sys.write_text("$own/path.desktop", desktop("Path", "TryExec=sh"))?
+        std.sys.write_text("$own/escaped.desktop", desktop("Escaped", "TryExec=$escaped"))?
+        std.sys.write_text("$own/missing.desktop", desktop("Missing", "TryExec=${d.path()}/absent"))?
+        std.sys.write_text("$own/nonexec.desktop", desktop("Not executable", "TryExec=$file"))?
+        std.sys.write_text("$own/directory.desktop", desktop("Directory", "TryExec=$all"))?
+        let missing_name = "${bloodtrail.model.file_name(d.path())}-no-such-program"
+        std.sys.write_text("$own/path-missing.desktop", desktop("Path missing", "TryExec=$missing_name"))?
+        std.sys.write_text("$own/relative-slash.desktop", desktop("Relative slash", "TryExec=./sh"))?
+        std.sys.write_text("$own/malformed-escape.desktop", desktop("Malformed escape", "TryExec=/bin/sh\\"))?
+        std.sys.write_text("$own/override.desktop", desktop("Override", "TryExec=${d.path()}/absent"))?
+        std.sys.write_text("$all/override.desktop", desktop("Global duplicate", ""))?
+        std.sys.write_text("$all/global.desktop", desktop("Global", "TryExec=/bin/sh"))?
+        std.sys.write_text("$own/off.desktop", desktop("Off", "TryExec=/bin/sh\nHidden=true"))?
+
+        let out: Vec<Item> = []
+        let seen: Set<str> = Set.new()
+        desktop_files(mut out, mut seen, own, true)
+        desktop_files(mut out, mut seen, all, false)
+        let names: Vec<str> = []
+        for it in out {
+            names.push(it.value.clone())
+            assert it.on == .Some(it.value != "off.desktop")
+        }
+        assert names.len() == 7
+        for name in ["plain.desktop", "empty.desktop", "absolute.desktop", "path.desktop", "escaped.desktop", "global.desktop", "off.desktop"] { assert names.contains(name) }
+        assert !names.contains("override.desktop")
+    } }
+}

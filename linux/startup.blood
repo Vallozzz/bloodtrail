@@ -83,6 +83,9 @@ fn desktop_files(mut out: Vec<Item>, mut seen: Set<str>, dir: str, mine: bool) n
         let place = "$dir/${e.name}"
         let .Some(body) = bloodtrail.sys.read_text(place) else { continue }
         if !meant_for(body, desktop) || (!mine && value(body, "NoDisplay") == .Some("true")) { continue }
+        // An unavailable TryExec cannot start, even with Hidden=false. The file still shadows lower-priority copies.
+        let try_exec = value(body, "TryExec") ?? ""
+        if !try_exec.is_empty() && !bloodtrail.sys.try_exec_present(try_exec) { continue }
         let name = value(body, "Name") ?? e.name[0..e.name.len() - 8].clone()
         out.push(Item { name: move name, from: AUTO.clone(), on: .Some(is_on(body)), how: if mine && e.link { .Fixed } else { .Switch }, place: move place, value: e.name.clone() })
     }

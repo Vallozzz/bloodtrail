@@ -15,6 +15,7 @@ pub extern service Sys {
     fn started(pid: u32) -> u64 = "bt_started"
     fn env(name: [u8], mut out: [u8]) -> u64 = "bt_env"
     fn exists(p: [u8]) -> i32 = "bt_exists"
+    fn try_exec_present(p: [u8]) -> i32 = "bt_try_exec_present"
     fn dir_open(p: [u8]) -> u64 = "bt_dir_open"
     fn dir_next(d: u64, mut out: [u8], mut size: u64, mut kind: u32, mut twin: u64, mut id: u64, mut stamp: u64, mut age: u64) -> u64 = "bt_dir_next"
     fn real(p: [u8], mut out: [u8]) -> u64 = "bt_real"
@@ -259,6 +260,9 @@ pub fn wipe(root: str, path: str, id: u64, stamp: u64, age: u64, really: bool) -
 pub fn unfold(root: str, path: str, really: bool) -> bool needs { Sys } { Sys.unfold(root, path, if really { 1 } else { 0 }) != 0 }
 
 pub fn exists(path: str) -> bool needs { Sys } { Sys.exists(path) != 0 }
+
+/// Checks whether a desktop file's nonempty TryExec names an executable. Nothing is launched.
+pub fn try_exec_present(value: str) -> bool needs { Sys } { Sys.try_exec_present(value) != 0 }
 
 /// A folder itself, not a link to one.
 pub fn real_folder(path: str) -> bool needs { Sys } { Sys.exists(path) == 2 }
